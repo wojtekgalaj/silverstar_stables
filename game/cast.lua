@@ -44,8 +44,8 @@ function Cast.makeHorses(world, count)
   local rng = world.rng
   local used = {}
   local horses = {}
-  count = count or rng:int(10, 12)
-  local homes = { "paddockA", "paddockB", "pasture", "stable" }
+  count = count or 3
+  local homes = { "stable", "paddock", "yard" }
 
   for i = 1, count do
     local coat = rng:pick(Palette.coats)
@@ -53,7 +53,6 @@ function Cast.makeHorses(world, count)
     local speed = rng:int(3, 10)
     local strength = rng:int(3, 10)
     local home = homes[(i - 1) % #homes + 1]
-    if i <= 3 then home = "yard" end
     local x, y
     local stall = nil
     if home == "stable" and world.stalls[i] then
@@ -100,21 +99,40 @@ function Cast.makeHorses(world, count)
   return horses
 end
 
+Cast.CLASSES = {
+  { id = "beginner", label = "Beginners", lesson = "walk", minSkill = 0 },
+  { id = "intermediate", label = "Intermediate", lesson = "trot", minSkill = 20 },
+  { id = "advanced", label = "Advanced", lesson = "gallop", minSkill = 40 },
+  { id = "jumping", label = "Jumping", lesson = "jump", minSkill = 58 },
+}
+
+function Cast.classForSkill(skill)
+  if skill >= 58 then return Cast.CLASSES[4] end
+  if skill >= 40 then return Cast.CLASSES[3] end
+  if skill >= 20 then return Cast.CLASSES[2] end
+  return Cast.CLASSES[1]
+end
+
+function Cast.classById(id)
+  for i = 1, #Cast.CLASSES do
+    if Cast.CLASSES[i].id == id then return Cast.CLASSES[i] end
+  end
+  return Cast.CLASSES[1]
+end
+
 function Cast.makeKid(rng, id, day)
   local skill = Util.clamp(rng:int(4, 28) + day * 2 + rng:int(-4, 8), 1, 70)
-  local lesson
-  if skill < 20 then lesson = "walk"
-  elseif skill < 40 then lesson = "trot"
-  elseif skill < 58 then lesson = "gallop"
-  else lesson = rng:pick({ "trot", "gallop", "jump" })
-  end
+  local suggested = Cast.classForSkill(skill)
   return {
     id = id,
     name = rng:pick(KID_FIRST) .. " " .. rng:pick(KID_LAST),
     age = rng:int(7, 14),
     skill = skill,
     nerve = rng:int(20, 90),
-    lesson = lesson,
+    lesson = suggested.lesson,
+    suggestedClass = suggested.id,
+    classId = nil,
+    registered = false,
     shirt = rng:pick(Palette.shirts),
     skin = rng:pick(Palette.skin),
     hair = rng:pick({ { 0.12, 0.08, 0.06 }, { 0.35, 0.22, 0.10 }, { 0.55, 0.38, 0.18 }, { 0.08, 0.08, 0.08 }, { 0.72, 0.55, 0.28 } }),
@@ -137,13 +155,13 @@ end
 
 function Cast.makeKids(world, day, reputation)
   local rng = Util.rng(world.seed + day * 9176)
-  local n = Util.clamp(3 + math.floor(reputation / 18) + rng:int(0, 2), 3, 9)
+  local n = Util.clamp(3 + math.floor(reputation / 30) + rng:int(0, 1), 3, 5)
   local kids = {}
   local spawn = world.spawn.kids
   for i = 1, n do
     local kid = Cast.makeKid(rng, i, day)
-    kid.x = spawn.x + rng:range(-1.2, 1.2)
-    kid.y = spawn.y + rng:range(-0.6, 1.4)
+    kid.x = spawn.x + rng:range(-0.8, 0.8)
+    kid.y = math.min(world.h - 2.2, spawn.y + rng:range(-0.4, 0.4))
     kids[i] = kid
   end
   return kids

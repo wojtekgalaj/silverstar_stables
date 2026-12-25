@@ -82,7 +82,7 @@ function Camera:visibleBounds(margin)
 end
 
 function Camera:zoomBy(delta)
-  self.targetZoom = Util.clamp(self.targetZoom + delta, 0.55, 1.7)
+  self.targetZoom = Util.clamp(self.targetZoom + delta, 0.75, 1.85)
 end
 
 return Camera

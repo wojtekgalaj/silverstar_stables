@@ -197,20 +197,43 @@ function Sim.updateKids(game, dt)
       end
 
       if k.state == "arriving" and not k.path then
-        local wait = world.spawn.wait
-        Sim.setPath(world, k, wait.x + (i % 3) - 1, wait.y + math.floor((i - 1) / 3), { gates = true })
-        k.state = "walking_wait"
-      elseif k.state == "walking_wait" and not k.path then
-        k.state = "waiting"
-      elseif k.state == "waiting" then
-        k.patience = k.patience - dt * 0.004
-        if k.patience < 0.25 then k.mood = math.max(0.2, k.mood - dt * 0.02) end
+        local desk = world.spawn.register
+        if Sim.setPath(world, k, desk.x + (i % 3) * 0.7 - 0.7, desk.y + math.floor((i - 1) / 3) * 0.6, { gates = true }) then
+          k.state = "to_register"
+        end
+      elseif k.state == "to_register" and not k.path then
+        k.state = "registering"
+      elseif k.state == "registering" then
+        k.patience = k.patience - dt * 0.003
+        if k.patience < 0.25 then k.mood = math.max(0.2, k.mood - dt * 0.015) end
+        if hour >= 17.2 then
+          k.state = "leaving"
+          Sim.setPath(world, k, world.spawn.kids.x, world.spawn.kids.y, { gates = true })
+        end
+      elseif k.state == "to_class" and not k.path then
+        local wait = world.spawn.classWait
+        if Util.dist(k.x, k.y, wait.x, wait.y) < 3.2 then
+          k.state = "in_class"
+        else
+          Sim.setPath(world, k, wait.x, wait.y, { gates = true })
+        end
+      elseif k.state == "in_class" then
         if hour >= 17.2 then
           k.state = "leaving"
           Sim.setPath(world, k, world.spawn.kids.x, world.spawn.kids.y, { gates = true })
         end
       elseif k.state == "to_arena" and not k.path then
-        k.state = "ready"
+        local arena = world.spawn.arena
+        if Util.dist(k.x, k.y, arena.x, arena.y) < 6 then
+          k.state = "ready"
+        else
+          Sim.setPath(world, k, arena.x, arena.y + 3, { gates = true })
+        end
+      elseif k.state == "waiting" then
+        if hour >= 17.2 then
+          k.state = "leaving"
+          Sim.setPath(world, k, world.spawn.kids.x, world.spawn.kids.y, { gates = true })
+        end
       elseif k.state == "leaving" and not k.path then
         k.state = "gone"
       end
@@ -298,7 +321,11 @@ function Sim.context(game)
   end
   local building = world:inBuilding(p.x, p.y)
   if building and building.kind == "office" then
-    return { action = "office", label = "School office" }
+    return { action = "office", label = "Register students / class board" }
+  end
+  local desk = world.spawn.register
+  if desk and Util.dist(p.x, p.y, desk.x, desk.y) < 2.2 then
+    return { action = "office", label = "Registration desk" }
   end
   return nil
 end

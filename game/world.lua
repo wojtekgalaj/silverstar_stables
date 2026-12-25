@@ -26,8 +26,9 @@ function World.new(seed)
   local self = setmetatable({}, World)
   self.seed = seed or os.time()
   self.rng = Util.rng(self.seed)
-  self.w = 80
-  self.h = 80
+  self.w = 42
+  self.h = 42
+  self.layoutVersion = 2
   self.tiles = {}
   self.blocked = {}
   self.fence = {}
@@ -246,50 +247,41 @@ function World:generate()
     end
   end
 
-  -- small seed jitter keeps the school layout readable
-  local jx = rng:int(0, 1)
-  local jy = rng:int(0, 1)
-
-  local yard = { x = 28 + jx, y = 40 + jy, w = 22, h = 14 }
-  local stable = { x = 24 + jx, y = 20 + jy, w = 24, h = 15 }
-  local arena = { x = 54 + jx, y = 36 + jy, w = 22, h = 20 }
-  local paddockA = { x = 4, y = 32 + jy, w = 15, h = 15 }
-  local paddockB = { x = 4, y = 50 + jy, w = 14, h = 14 }
-  local pasture = { x = 10, y = 4, w = 54, h = 13 }
-  local office = { x = 20 + jx, y = 56 + jy, w = 8, h = 7 }
-  local haybarn = { x = 56 + jx, y = 20 + jy, w = 10, h = 8 }
-  local tack = { x = 49 + jx, y = 21 + jy, w = 6, h = 7 }
+  -- compact ranch so care, registration, and classes stay close together
+  local yard = { x = 11, y = 23, w = 13, h = 8 }
+  local stable = { x = 9, y = 12, w = 13, h = 10 }
+  local arena = { x = 25, y = 23, w = 13, h = 12 }
+  local paddock = { x = 3, y = 31, w = 12, h = 8 }
+  local pasture = { x = 3, y = 3, w = 16, h = 8 }
+  local office = { x = 3, y = 23, w = 7, h = 6 }
+  local haybarn = { x = 24, y = 17, w = 7, h = 5 }
+  local tack = { x = 23, y = 12, w = 5, h = 5 }
+  local paddockA = paddock
+  local paddockB = paddock
 
   self.zones.yard = yard
   self.zones.stable = { x = stable.x, y = stable.y, w = stable.w, h = stable.h }
   self.zones.arena = arena
-  self.zones.paddockA = paddockA
-  self.zones.paddockB = paddockB
+  self.zones.paddock = paddock
+  self.zones.paddockA = paddock
   self.zones.pasture = pasture
   self.zones.office = office
-  self.zones.entrance = { x = 36, y = 70, w = 8, h = 9 }
+  self.zones.entrance = { x = 16, y = 34, w = 8, h = 6 }
 
-  -- pasture grass already there; add pond
-  local pondX, pondY = 18 + rng:int(0, 4), 7 + rng:int(0, 2)
-  for y = pondY, pondY + 4 do
-    for x = pondX, pondX + 6 do
-      local dx, dy = x - (pondX + 3), y - (pondY + 2)
-      if dx * dx / 12 + dy * dy / 6 < 1 then
-        self:set(x, y, T.WATER)
-        self:setBlocked(x, y, true)
-      end
+  local pondX, pondY = 6, 5
+  for y = pondY, pondY + 2 do
+    for x = pondX, pondX + 3 do
+      self:set(x, y, T.WATER)
+      self:setBlocked(x, y, true)
     end
   end
 
   -- yard dirt
   self:fillRect(yard.x, yard.y, yard.x + yard.w - 1, yard.y + yard.h - 1, T.DIRT)
 
-  -- paddocks dirt/grass mix
-  for _, p in ipairs({ paddockA, paddockB }) do
-    for y = p.y + 1, p.y + p.h - 2 do
-      for x = p.x + 1, p.x + p.w - 2 do
-        if rng:chance(0.35) then self:set(x, y, T.DIRT) end
-      end
+  for y = paddock.y + 1, paddock.y + paddock.h - 2 do
+    for x = paddock.x + 1, paddock.x + paddock.w - 2 do
+      if rng:chance(0.35) then self:set(x, y, T.DIRT) end
     end
   end
 
@@ -323,7 +315,7 @@ function World:generate()
     name = "School Office",
     x = office.x, y = office.y, w = office.w, h = office.h,
     floor = T.WOOD,
-    doors = { { office.x + math.floor(office.w / 2), office.y + office.h - 1 } },
+    doors = { { office.x + office.w - 1, office.y + 3 } },
     wall = Palette.office,
     roof = { 0.38, 0.28, 0.22 },
     height = 36,
@@ -351,89 +343,71 @@ function World:generate()
     height = 32,
   })
 
-  -- stalls inside stable: two rows with aisle
-  local stallW, stallH = 3, 4
-  local leftX = stable.x + 1
-  local rightX = stable.x + stable.w - 1 - stallW
   local stallId = 1
-  for row = 0, 3 do
-    local sy = stable.y + 1 + row * stallH
-    if sy + stallH - 1 < stable.y + stable.h - 1 then
-      for _, sx in ipairs({ leftX, rightX }) do
-        local stall = {
-          id = stallId,
-          x = sx, y = sy, w = stallW, h = stallH,
-          dirty = rng:range(0.15, 0.55),
-          horseId = nil,
-        }
-        self.stalls[#self.stalls + 1] = stall
-        stallId = stallId + 1
-        -- stall partitions
-        for x = sx, sx + stallW - 1 do
-          if sy > stable.y + 1 then
-            -- keep walkable interior; visual only later
-          end
-        end
-        self:addObject({
-          kind = "hitch",
-          x = sx + stallW * 0.5,
-          y = sy + 0.6,
-          block = false,
-        })
-      end
-    end
+  local stallSpots = {
+    { stable.x + 1, stable.y + 1 },
+    { stable.x + 1, stable.y + 5 },
+    { stable.x + stable.w - 4, stable.y + 1 },
+    { stable.x + stable.w - 4, stable.y + 5 },
+  }
+  for i = 1, #stallSpots do
+    local stall = {
+      id = stallId,
+      x = stallSpots[i][1], y = stallSpots[i][2], w = 3, h = 3,
+      dirty = rng:range(0.15, 0.5),
+      horseId = nil,
+    }
+    self.stalls[#self.stalls + 1] = stall
+    stallId = stallId + 1
+    self:addObject({
+      kind = "hitch",
+      x = stall.x + 1.5,
+      y = stall.y + 0.6,
+      block = false,
+    })
   end
 
   -- fences
-  self:addFenceRect(paddockA.x, paddockA.y, paddockA.x + paddockA.w - 1, paddockA.y + paddockA.h - 1,
-    { paddockA.x + paddockA.w - 1, paddockA.y + math.floor(paddockA.h / 2) })
-  self:addFenceRect(paddockB.x, paddockB.y, paddockB.x + paddockB.w - 1, paddockB.y + paddockB.h - 1,
-    { paddockB.x + paddockB.w - 1, paddockB.y + math.floor(paddockB.h / 2) })
+  self:addFenceRect(paddock.x, paddock.y, paddock.x + paddock.w - 1, paddock.y + paddock.h - 1,
+    { paddock.x + paddock.w - 1, paddock.y + math.floor(paddock.h / 2) })
   self:addFenceRect(pasture.x, pasture.y, pasture.x + pasture.w - 1, pasture.y + pasture.h - 1,
     { pasture.x + math.floor(pasture.w / 2), pasture.y + pasture.h - 1 })
   self:addFenceRect(arena.x, arena.y, arena.x + arena.w - 1, arena.y + arena.h - 1,
     { arena.x, arena.y + math.floor(arena.h / 2) })
 
-  -- paths
-  local entranceX = 39
+  local entranceX = 19
   self:paintPath({
-    { entranceX, 79 },
-    { entranceX, 62 },
+    { entranceX, 41 },
+    { entranceX, 32 },
     { yard.x + math.floor(yard.w / 2), yard.y + yard.h - 1 },
-    { yard.x + math.floor(yard.w / 2), yard.y + 2 },
+    { yard.x + math.floor(yard.w / 2), yard.y + 1 },
     { doorStable[1], doorStable[2] + 1 },
   }, 1)
 
   self:paintPath({
-    { yard.x + yard.w - 1, yard.y + 6 },
+    { yard.x + yard.w - 1, yard.y + 4 },
     { arena.x, arena.y + math.floor(arena.h / 2) },
   }, 1)
 
   self:paintPath({
-    { yard.x, yard.y + 5 },
-    { paddockA.x + paddockA.w - 1, paddockA.y + math.floor(paddockA.h / 2) },
-  }, 1)
+    { yard.x, yard.y + 4 },
+    { office.x + office.w, office.y + 3 },
+  }, 0)
 
   self:paintPath({
-    { yard.x, yard.y + 10 },
-    { paddockB.x + paddockB.w - 1, paddockB.y + math.floor(paddockB.h / 2) },
-  }, 1)
-
-  self:paintPath({
-    { office.x + 4, office.y + office.h },
-    { office.x + 4, office.y - 1 },
-    { yard.x + math.floor(yard.w / 2), yard.y + yard.h - 1 },
-  }, 1)
+    { yard.x + 2, yard.y + yard.h - 1 },
+    { paddock.x + paddock.w - 1, paddock.y + math.floor(paddock.h / 2) },
+  }, 0)
 
   self:paintPath({
     { haybarn.x + 2, haybarn.y + haybarn.h },
-    { haybarn.x + 2, arena.y },
-  }, 1)
+    { arena.x + 2, arena.y },
+  }, 0)
 
   self:paintPath({
     { doorStable[1], stable.y },
     { pasture.x + math.floor(pasture.w / 2), pasture.y + pasture.h - 1 },
-  }, 1)
+  }, 0)
 
   -- unblocking path tiles that fences might have covered at gates already handled
   for y = 0, h - 1 do
@@ -458,25 +432,22 @@ function World:generate()
     end
   end
 
-  tryProp("trough", paddockA.x + 3, paddockA.y + 3, { water = rng:range(0.3, 0.8), zone = "paddockA" })
-  tryProp("trough", paddockB.x + 4, paddockB.y + 4, { water = rng:range(0.3, 0.8), zone = "paddockB" })
-  tryProp("trough", pasture.x + 8, pasture.y + 8, { water = rng:range(0.4, 0.9), zone = "pasture" })
-  tryProp("trough", stable.x + 12, stable.y + 7, { water = 0.7, zone = "stable", block = false })
-  tryProp("pump", yard.x + 2, yard.y + 3, { block = true })
-  tryProp("haystack", haybarn.x + 3, haybarn.y + 3, { block = false })
-  tryProp("haystack", haybarn.x + 6, haybarn.y + 4, { block = false })
-  tryProp("haystack", stable.x + 11, stable.y + 2, { block = false })
-  tryProp("bench", yard.x + 4, yard.y + 8, { block = true })
-  tryProp("bench", yard.x + 16, yard.y + 8, { block = true })
-  tryProp("bench", yard.x + 10, yard.y + 11, { block = true })
-  tryProp("sign", yard.x + 11, yard.y + 3, { block = false, text = "Yard" })
-  tryProp("mounting", yard.x + 18, yard.y + 4, { block = false })
-  tryProp("sign", entranceX, 74, { block = false, text = "Silverstar Stables" })
-  tryProp("wheelbarrow", stable.x + 12, stable.y + stable.h - 3, { block = false })
-  tryProp("jumps", arena.x + 6, arena.y + 6, { block = false })
-  tryProp("jumps", arena.x + 14, arena.y + 12, { block = false })
-  tryProp("cones", arena.x + 10, arena.y + 9, { block = false })
-  tryProp("mounting", arena.x + 3, arena.y + math.floor(arena.h / 2), { block = false })
+  tryProp("trough", paddock.x + 3, paddock.y + 3, { water = rng:range(0.3, 0.8), zone = "paddock" })
+  tryProp("trough", pasture.x + 10, pasture.y + 4, { water = rng:range(0.4, 0.9), zone = "pasture" })
+  tryProp("trough", stable.x + 6, stable.y + 5, { water = 0.7, zone = "stable", block = false })
+  tryProp("pump", yard.x + 2, yard.y + 2, { block = true })
+  tryProp("haystack", haybarn.x + 2, haybarn.y + 2, { block = false })
+  tryProp("haystack", stable.x + 6, stable.y + 2, { block = false })
+  tryProp("bench", yard.x + 3, yard.y + 5, { block = true })
+  tryProp("bench", yard.x + 9, yard.y + 5, { block = true })
+  tryProp("sign", yard.x + 6, yard.y + 2, { block = false, text = "Yard" })
+  tryProp("mounting", yard.x + 10, yard.y + 3, { block = false })
+  tryProp("sign", entranceX, 38, { block = false, text = "Silverstar Stables" })
+  tryProp("wheelbarrow", stable.x + 6, stable.y + stable.h - 2, { block = false })
+  tryProp("jumps", arena.x + 4, arena.y + 4, { block = false })
+  tryProp("jumps", arena.x + 8, arena.y + 8, { block = false })
+  tryProp("cones", arena.x + 6, arena.y + 6, { block = false })
+  tryProp("mounting", arena.x + 2, arena.y + math.floor(arena.h / 2), { block = false })
 
   -- trees: dense border + scattered
   local function plantTree(x, y)
@@ -503,7 +474,7 @@ function World:generate()
 
   for y = 0, h - 1 do
     for x = 0, w - 1 do
-      local border = x < 3 or y < 3 or x >= w - 3 or y >= h - 3
+      local border = x < 2 or y < 2 or x >= w - 2 or y >= h - 2
       local n = Util.hash2(x, y, self.seed + 99)
       if border and n > 0.28 then
         plantTree(x, y)
@@ -514,13 +485,12 @@ function World:generate()
   end
 
   -- extra pasture trees
-  for _ = 1, 10 do
+  for _ = 1, 4 do
     plantTree(rng:int(pasture.x + 2, pasture.x + pasture.w - 3), rng:int(pasture.y + 2, pasture.y + pasture.h - 3))
   end
 
-  -- flower clumps
-  for _ = 1, 30 do
-    local x, y = rng:int(4, w - 5), rng:int(4, h - 5)
+  for _ = 1, 14 do
+    local x, y = rng:int(3, w - 4), rng:int(3, h - 4)
     if self:get(x, y) == T.GRASS and not self:isBlocked(x, y) then
       self:set(x, y, T.FLOWER)
     end
@@ -528,8 +498,10 @@ function World:generate()
 
   self.spawn = {
     player = { x = yard.x + yard.w * 0.5, y = yard.y + yard.h * 0.55 },
-    kids = { x = entranceX + 0.5, y = 76.5 },
-    wait = { x = yard.x + 6.5, y = yard.y + 9.5 },
+    kids = { x = entranceX + 0.5, y = 39.5 },
+    wait = { x = office.x + office.w + 1.5, y = office.y + 3.5 },
+    register = { x = office.x + office.w + 1.2, y = office.y + 3.2 },
+    classWait = { x = yard.x + 4.5, y = yard.y + 5.5 },
     arena = { x = acx, y = acy },
   }
 
@@ -539,8 +511,8 @@ function World:generate()
     arena = arena,
     office = office,
     haybarn = haybarn,
-    paddockA = paddockA,
-    paddockB = paddockB,
+    paddock = paddock,
+    paddockA = paddock,
     pasture = pasture,
   }
 end

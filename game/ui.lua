@@ -84,17 +84,18 @@ function UI.drawHud(game)
   love.graphics.print(string.format("Rep %d", math.floor(game.reputation)), 300, 40)
 
   -- waiting kids
-  local waiting, ready = 0, 0
+  local registering, inClass, ready = 0, 0, 0
   for i = 1, #game.kids do
     local k = game.kids[i]
-    if k.state == "waiting" or k.state == "walking_wait" or k.state == "arriving" then waiting = waiting + 1 end
+    if not k.registered and k.state ~= "gone" and k.state ~= "leaving" then registering = registering + 1 end
+    if k.registered and not k.lessonDone and k.state ~= "gone" then inClass = inClass + 1 end
     if k.state == "ready" then ready = ready + 1 end
   end
-  panel(12, 78, 220, 52)
+  panel(12, 78, 250, 52)
   setc(Palette.uiDim)
   love.graphics.print("Students", 24, 86)
   setc(Palette.uiText)
-  love.graphics.print(string.format("%d waiting   %d at arena", waiting, ready), 24, 104)
+  love.graphics.print(string.format("%d to register   %d in class   %d ready", registering, inClass, ready), 24, 104)
 
   local busy = 0
   if game.helpers then
@@ -133,13 +134,16 @@ function UI.drawHud(game)
 
   -- help hint
   setc(Palette.uiDim)
-  love.graphics.print("H help   Tab roster   Esc pause", 16, sh - 24)
+  love.graphics.print("H help   Tab roster   C classes   Esc pause", 16, sh - 24)
 
   if game.showHelp then
     UI.drawHelp()
   end
   if game.roster then
     UI.drawRoster(game)
+  end
+  if game.classBoard then
+    UI.drawClassBoard(game)
   end
   if game.selectedHorse then
     UI.drawHorsePanel(game, game.selectedHorse)
@@ -168,14 +172,16 @@ function UI.drawHelp()
     "Each horse has Speed, Strength, and Character (calm to nervous).",
     "Care: groom, feed, pick hooves, fill troughs, and muck stalls.",
     "Icons over a horse show what it needs. Helpers wear a badge with the horse and job.",
-    "Kids arrive in the morning. Match a calm horse to a nervous beginner.",
+    "Kids come to register. Place each one in a class that fits their skill.",
+    "Press C to organise classes, assign horses, and send a class to the arena.",
     "Lessons: walk, trot, gallop, and jumping — each is a short minigame.",
     "Happy students pay tuition and raise the school's reputation.",
     "",
     "WASD / arrows  walk          Shift  hurry",
     "E / Space      interact      Click  inspect horse or student",
     "Mouse wheel    zoom          H      this help",
-    "Tab            roster        N      end the day after 17:00",
+    "Tab            roster        C      class board",
+    "N              end the day after 17:00",
     "Esc            pause",
   }
   for i = 1, #lines do
@@ -207,26 +213,29 @@ end
 
 function UI.drawKidPanel(game, k)
   local sw = love.graphics.getWidth()
-  local x, y, w, ht = sw - 292, 12, 276, 230
+  local x, y, w, ht = sw - 292, 12, 276, 250
   panel(x, y, w, ht)
   setc(Palette.uiGold)
   love.graphics.print(k.name, x + 14, y + 12)
   setc(Palette.uiDim)
   love.graphics.print(string.format("Age %d   Skill %d", k.age, math.floor(k.skill)), x + 14, y + 32)
   setc(Palette.uiText)
-  love.graphics.print("Lesson: " .. Cast.lessonLabel(k.lesson), x + 14, y + 58)
-  love.graphics.print("Nerve: " .. (k.nerve > 60 and "Bold" or (k.nerve > 40 and "Steady" or "Timid")), x + 14, y + 78)
-  love.graphics.print("Mood: " .. math.floor(k.mood * 100) .. "%", x + 14, y + 98)
+  local className = k.registered and Cast.classById(k.classId).label or "Not registered"
+  local suggest = Cast.classById(k.suggestedClass).label
+  love.graphics.print("Class: " .. className, x + 14, y + 58)
+  love.graphics.print("Suggested: " .. suggest, x + 14, y + 76)
+  love.graphics.print("Nerve: " .. (k.nerve > 60 and "Bold" or (k.nerve > 40 and "Steady" or "Timid")), x + 14, y + 96)
+  love.graphics.print("Mood: " .. math.floor(k.mood * 100) .. "%", x + 14, y + 116)
   local horseName = "None"
   if k.assignedHorse then
     for i = 1, #game.horses do
       if game.horses[i].id == k.assignedHorse then horseName = game.horses[i].name end
     end
   end
-  love.graphics.print("Horse: " .. horseName, x + 14, y + 118)
+  love.graphics.print("Horse: " .. horseName, x + 14, y + 136)
   setc(Palette.uiDim)
-  love.graphics.print("State: " .. k.state, x + 14, y + 146)
-  love.graphics.print("E nearby to assign / teach", x + 14, y + 176)
+  love.graphics.print("State: " .. k.state, x + 14, y + 160)
+  love.graphics.print("E to register, place, or teach", x + 14, y + 186)
 end
 
 function UI.drawRoster(game)
@@ -255,7 +264,8 @@ function UI.drawRoster(game)
   setc(Palette.uiText)
   for i = 1, #game.kids do
     local k = game.kids[i]
-    love.graphics.print(string.format("%-16s  %s  skill %d  %s", k.name, Cast.lessonLabel(k.lesson), math.floor(k.skill), k.state), 60, y)
+    local className = k.registered and Cast.classById(k.classId).label or "unregistered"
+    love.graphics.print(string.format("%-16s  %s  skill %d  %s", k.name, className, math.floor(k.skill), k.state), 60, y)
     y = y + 20
   end
 end
@@ -306,6 +316,108 @@ function UI.pauseClick(x, y)
   local sw, sh = love.graphics.getDimensions()
   if UI.hit(x, y, sw * 0.5 - 100, sh * 0.5 - 30, 200, 34) then return "resume" end
   if UI.hit(x, y, sw * 0.5 - 100, sh * 0.5 + 16, 200, 34) then return "title" end
+  return nil
+end
+
+function UI.drawClassBoard(game)
+  local sw, sh = love.graphics.getDimensions()
+  love.graphics.setColor(0, 0, 0, 0.4)
+  love.graphics.rectangle("fill", 0, 0, sw, sh)
+  local x, y, w, h = 80, 70, sw - 160, sh - 150
+  panel(x, y, w, h)
+  setc(Palette.uiGold)
+  love.graphics.print("Class board", x + 20, y + 14)
+  setc(Palette.uiDim)
+  love.graphics.print("Place students by skill, assign a horse, then start the class.", x + 20, y + 36)
+
+  game.classTab = game.classTab or "beginner"
+  game.classRects = {}
+  local mx, my = love.mouse.getPosition()
+
+  local waiting = {}
+  for i = 1, #game.kids do
+    local kid = game.kids[i]
+    if not kid.registered and kid.state ~= "gone" and kid.state ~= "leaving" then
+      waiting[#waiting + 1] = kid
+    end
+  end
+
+  local cursor = y + 58
+  setc(Palette.uiGold)
+  love.graphics.print("Registration", x + 20, cursor)
+  cursor = cursor + 22
+  if #waiting == 0 then
+    setc(Palette.uiDim)
+    love.graphics.print("Everyone who came today is registered.", x + 24, cursor)
+    cursor = cursor + 24
+  else
+    for i = 1, #waiting do
+      local kid = waiting[i]
+      local suggest = Cast.classById(kid.suggestedClass).label
+      local ry = cursor
+      setc(Palette.uiText)
+      love.graphics.print(string.format("%s   skill %d   suggests %s", kid.name, math.floor(kid.skill), suggest), x + 24, ry + 4)
+      if kid.state == "registering" then
+        UI.button(x + w - 150, ry, 120, 26, "Place", UI.hit(mx, my, x + w - 150, ry, 120, 26))
+        game.classRects[#game.classRects + 1] = { x = x + w - 150, y = ry, w = 120, h = 26, item = { id = "kidmenu", kid = kid } }
+      else
+        setc(Palette.uiDim)
+        love.graphics.print("walking", x + w - 130, ry + 4)
+      end
+      cursor = cursor + 28
+    end
+  end
+
+  cursor = cursor + 10
+  for i = 1, #Cast.CLASSES do
+    local class = Cast.CLASSES[i]
+    local bx = x + 20 + (i - 1) * 150
+    UI.button(bx, cursor, 140, 32, class.label, game.classTab == class.id or UI.hit(mx, my, bx, cursor, 140, 32))
+    game.classRects[#game.classRects + 1] = { x = bx, y = cursor, w = 140, h = 32, item = { id = "tab", classId = class.id } }
+  end
+  cursor = cursor + 42
+
+  local class = Cast.classById(game.classTab)
+  setc(Palette.uiText)
+  love.graphics.print(class.label .. " practice " .. Cast.lessonLabel(class.lesson) .. ". Recommended skill " .. class.minSkill .. "+.", x + 20, cursor)
+  cursor = cursor + 28
+
+  local row = 0
+  for i = 1, #game.kids do
+    local kid = game.kids[i]
+    if kid.classId == class.id and kid.state ~= "gone" then
+      row = row + 1
+      local ry = cursor + (row - 1) * 34
+      local horseName = "no horse"
+      if kid.assignedHorse then
+        for h = 1, #game.horses do
+          if game.horses[h].id == kid.assignedHorse then horseName = game.horses[h].name end
+        end
+      end
+      local status = kid.lessonDone and "done" or kid.state
+      setc(Palette.uiText)
+      love.graphics.print(string.format("%s   skill %d   %s   %s", kid.name, math.floor(kid.skill), horseName, status), x + 24, ry + 6)
+      UI.button(x + w - 150, ry, 120, 28, "Organise", UI.hit(mx, my, x + w - 150, ry, 120, 28))
+      game.classRects[#game.classRects + 1] = { x = x + w - 150, y = ry, w = 120, h = 28, item = { id = "kidmenu", kid = kid } }
+    end
+  end
+  if row == 0 then
+    setc(Palette.uiDim)
+    love.graphics.print("No students in this class yet.", x + 24, cursor + 6)
+  end
+
+  UI.button(x + 20, y + h - 50, 180, 34, "Start class", UI.hit(mx, my, x + 20, y + h - 50, 180, 34))
+  UI.button(x + 214, y + h - 50, 140, 34, "Close", UI.hit(mx, my, x + 214, y + h - 50, 140, 34))
+  game.classRects[#game.classRects + 1] = { x = x + 20, y = y + h - 50, w = 180, h = 34, item = { id = "startclass", classId = class.id } }
+  game.classRects[#game.classRects + 1] = { x = x + 214, y = y + h - 50, w = 140, h = 34, item = { id = "close" } }
+end
+
+function UI.classBoardClick(game, x, y)
+  if not game.classRects then return nil end
+  for i = 1, #game.classRects do
+    local r = game.classRects[i]
+    if UI.hit(x, y, r.x, r.y, r.w, r.h) then return r.item end
+  end
   return nil
 end
 

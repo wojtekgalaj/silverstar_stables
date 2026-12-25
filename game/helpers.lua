@@ -137,7 +137,7 @@ function Helpers.spawn(game)
   local world = game.world
   local helpers = {}
   local yard = world.spawn.player
-  for i = 1, 3 do
+  for i = 1, 2 do
     local x = yard.x + (i - 2) * 1.6
     local y = yard.y + 2.2
     helpers[i] = {
